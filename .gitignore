@@ -1,0 +1,12 @@
+# Output della compilazione
+firmware/build/
+build/
+
+# Copiato dal Pico SDK durante la compilazione (vedi README §4.1)
+firmware/pico_sdk_import.cmake
+
+# File di editor e sistema
+.vscode/
+.idea/
+*.swp
+.DS_Store

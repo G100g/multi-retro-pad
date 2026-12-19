@@ -76,7 +76,7 @@ interruttore → SINGOLA   SINGOLA  attivo GC1 (gli altri in attesa)
 
 | Q.tà | Componente | Note |
 |---|---|---|
-| 1 | Raspberry Pi Pico (RP2040) o Pico 2 (RP2350) | Usa 20 GPIO su 26 |
+| 1 | Raspberry Pi Pico (RP2040) o Pico 2 (RP2350) | Usa 20 GPIO su 26. Consigliato il Pico classico; con il Pico 2 vedi §2.5 |
 | 2+2+2+2+2 | Connettori femmina NES, SNES, N64, GC, PlayStation | Rispetto a prima: **1 NES, 1 SNES, 1 N64, 1 GC in più**. Le PlayStation sono già 2 |
 | 10 | LED WS2812B (o SK6812) da 5 mm a foro passante, o su schedina | Indirizzabili: tutti su **un solo pin**, in catena |
 | 1 | 74AHCT1G125 (o 74AHCT125) | Porta il segnale dei LED da 3,3 a 5 V (§2.4). Spesso funziona anche senza, ma non è garantito |
@@ -84,11 +84,12 @@ interruttore → SINGOLA   SINGOLA  attivo GC1 (gli altri in attesa)
 | 10 | Condensatori 100 nF | Uno vicino a ogni LED WS2812 (le schedine ce l'hanno già) |
 | 1 | Regolatore 3,3 V da ≥ 600 mA: **AP2112K-3.3** (600 mA) o **AMS1117-3.3** (1 A) | Alimenta i pad: il regolatore del Pico non basta per 10 pad (§2.3) |
 | 2 | Condensatori 10 µF ceramici | Ingresso e uscita del regolatore |
-| 1 | Encoder rotativo con pulsante (KY-040 o EC11 nudo) + manopola | Deve essere un **encoder** (gira all'infinito), non un commutatore: vedi §6.2 |
+| 1 | Encoder rotativo con pulsante (KY-040 o EC11 nudo) + manopola | Deve essere un **encoder** (gira all'infinito), non un commutatore: vedi §6.2. KY-040: pin "+" a **3,3 V**, mai a 5 V (§2.5) |
 | 1 | Interruttore a levetta o a slitta (1 via, 2 posizioni) | Singolo / multiplayer. Opzionale: senza, resta in singolo |
 | 5 | Resistenze 1 kΩ | Pull-up: N64 ×2, GC ×2, PlayStation DATA |
 | - | Millefori o PCB, cavetti, scatola (stampata 3D o di recupero) | |
 | (opz.) | ~22 resistenze 100 Ω | In serie sulle linee dati, protezione (§6.3) |
+| (solo Pico 2) | 4 resistenze 4,7 kΩ | Pull-down esterni sui DATA di NES/SNES (§2.5) |
 
 Costo indicativo oltre ai connettori: circa 15–20 €.
 
@@ -127,7 +128,7 @@ Costo indicativo oltre ai connettori: circa 15–20 €.
    │         │ GP14 ───────────────────────────── ATT  PS2
    │         │
    │         │ GP15 ◄── encoder A  ┐
-   │         │ GP16 ◄── encoder B  ├─ comune encoder a GND (pull-up interni)
+   │         │ GP16 ◄── encoder B  ├─ comune encoder a GND (KY-040: "+" a 3,3 V!)
    │         │ GP17 ◄── pulsante   ┘
    │         │ GP18 ◄── interruttore modalità ── GND   (chiuso = MULTI)
    │         │
@@ -229,6 +230,22 @@ di una porta USB 2.0.
 - La luminosità è limitata dal firmware (`LED_BRIGHTNESS` in `config.h`):
   al massimo i WS2812 abbagliano e consumano fino a 60 mA l'uno.
 
+### 2.5 Due attenzioni per non bruciare o confondere il Pico
+
+**Modulo encoder KY-040.** Il modulo ha già le sue resistenze di pull-up,
+collegate al pin "+". Se colleghi "+" ai 5 V, sui pin GP15–17 arrivano 5 V e
+**puoi danneggiare il Pico**, che regge al massimo 3,3 V. Collega "+" al
+**3,3 V del Pico** (pin 36) e "GND" a massa. Con un encoder nudo (EC11) il
+problema non c'è: il comune va a GND e bastano i pull-up interni del Pico.
+
+**Se usi un Pico 2 (RP2350).** I primi esemplari del chip RP2350 hanno un
+difetto noto (erratum "E9"): le resistenze di pull-down interne non sono
+affidabili e il pin può restare "alto" anche senza niente collegato. Il
+firmware usa proprio i pull-down per capire se una porta NES/SNES è vuota,
+quindi una porta vuota potrebbe sembrare un pad collegato. Soluzione: una
+resistenza da **4,7 kΩ** tra ognuno dei 4 DATA NES/SNES (GP2–GP5) e GND.
+Con il Pico classico (RP2040) non serve: per questo è quello consigliato.
+
 ---
 
 ## 3. Come fa a sapere che pad è collegato
@@ -291,10 +308,13 @@ export PICO_SDK_PATH=~/pico-sdk
 ```
 
 ```bash
-cd retro-pad-hub/firmware && cp $PICO_SDK_PATH/external/pico_sdk_import.cmake . && mkdir -p build && cd build && cmake .. && make -j
+cd firmware && cp $PICO_SDK_PATH/external/pico_sdk_import.cmake . && mkdir -p build && cd build && cmake .. && make -j
 ```
 
-Per un **Pico 2** aggiungi `-DPICO_BOARD=pico2` al comando `cmake`.
+Il comando va lanciato dalla cartella principale del repository.
+Per un **Pico 2** aggiungi `-DPICO_BOARD=pico2` al comando `cmake` (e leggi §2.5).
+
+`build/` e `pico_sdk_import.cmake` sono esclusi da git tramite `.gitignore`.
 
 ### 4.2 Caricare
 
