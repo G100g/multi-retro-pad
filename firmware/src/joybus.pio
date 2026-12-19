@@ -1,0 +1,65 @@
+; Joybus (N64 / GameCube) - lato "console"
+;
+; Linea dati open-drain: il valore del pin è sempre 0, pilotiamo solo la
+; DIREZIONE (pindirs=1 -> tira a massa, pindirs=0 -> rilascia, pull-up 1k).
+;
+; Clock SM = 4 MHz -> 1 ciclo = 0.25 us.  Un bit dura 4 us:
+;   bit 0 = 3 us basso + 1 us alto
+;   bit 1 = 1 us basso + 3 us alto
+;
+; Uso dalla CPU:
+;   1) push (numero_bit_da_trasmettere - 1)
+;   2) push di ogni byte, INVERTITO e allineato a sinistra: (~b) << 24
+;      (invertito perché lo scriviamo direttamente in pindirs: 1 = basso)
+;   3) leggere dal RX FIFO un byte per parola (autopush ogni 8 bit)
+;   4) a fine transazione riavviare la SM (vedi joybus.c)
+
+.program joybus
+
+public start:
+    pull block                  ; numero di bit - 1
+    mov x, osr
+    out null, 32                ; svuota OSR: il prossimo OUT farà autopull
+bitloop:
+    set pindirs, 1      [3]     ; 1 us basso                  (cicli 0-3)
+    out pindirs, 1      [7]     ; 2 us: basso se bit=0         (cicli 4-11)
+    set pindirs, 0      [2]     ; 1 us rilasciato (con jmp)    (cicli 12-14)
+    jmp x-- bitloop             ;                              (ciclo 15)
+
+    ; stop bit della console: 1 us basso, poi rilascio
+    set pindirs, 1      [3]
+    set pindirs, 0      [3]     ; lascia salire la linea prima di ascoltare
+
+rxloop:
+    wait 0 pin 0                ; fronte di discesa = inizio bit
+    nop                 [7]     ; ~2 us dopo...
+    in pins, 1                  ; ...campiona: basso = 0, alto = 1
+    wait 1 pin 0                ; attendi fine della parte bassa
+    jmp rxloop
+
+% c-sdk {
+#include "hardware/clocks.h"
+
+static inline void joybus_program_init(PIO pio, uint sm, uint offset, uint pin) {
+    pio_sm_config c = joybus_program_get_default_config(offset);
+
+    sm_config_set_out_pins(&c, pin, 1);
+    sm_config_set_set_pins(&c, pin, 1);
+    sm_config_set_in_pins(&c, pin);
+
+    // TX: MSB first (shift a sinistra), autopull ogni 8 bit
+    sm_config_set_out_shift(&c, false, true, 8);
+    // RX: shift a sinistra, autopush ogni 8 bit
+    sm_config_set_in_shift(&c, false, true, 8);
+
+    float div = (float)clock_get_hz(clk_sys) / 4000000.0f;
+    sm_config_set_clkdiv(&c, div);
+
+    pio_gpio_init(pio, pin);
+    gpio_pull_up(pin);                          // aiuta, ma serve comunque 1k esterno
+    pio_sm_set_pins_with_mask(pio, sm, 0, 1u << pin);       // valore = 0
+    pio_sm_set_pindirs_with_mask(pio, sm, 0, 1u << pin);    // rilasciato
+
+    pio_sm_init(pio, sm, offset + joybus_offset_start, &c);
+}
+%}
